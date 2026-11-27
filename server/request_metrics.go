@@ -18,6 +18,7 @@ type requestMetrics struct {
 	client, model string
 	private       bool
 	tools         bool
+	tier          int
 	start         time.Time
 	firstToken    time.Time
 	firstAnswer   time.Time
@@ -81,7 +82,7 @@ func (m *requestMetrics) log() {
 	if f.PromptEvalCachedCount != nil {
 		cached = *f.PromptEvalCachedCount
 	}
-	slog.Info("request metrics", "client", m.client, "model", m.model, "temporary", m.private, "tools", m.tools,
+	slog.Info("request metrics", "client", m.client, "model", m.model, "temporary", m.private, "tier", m.tier, "tools", m.tools,
 		"prompt_tokens", f.PromptEvalCount, "cached_tokens", cached,
 		"prompt_ms", f.PromptEvalDuration.Milliseconds(), "eval_tokens", f.EvalCount, "eval_ms", f.EvalDuration.Milliseconds(),
 		"think_chunks", m.thinkChunks, "answer_chunks", m.answerChunks, "tool_calls", m.toolCalls,

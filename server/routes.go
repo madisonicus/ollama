@@ -3411,6 +3411,9 @@ func (s *Server) ChatHandler(c *gin.Context) {
 			defer s.ownerEnd(tier)
 		}
 		rm := newRequestMetrics(c.Request.UserAgent(), req.Model, opts != nil && opts.NoCachePersist, checkpointStart, len(req.Tools) > 0)
+		if opts != nil {
+			rm.tier = opts.Priority
+		}
 		defer rm.log()
 		err := r.Completion(ctx, llm.CompletionRequest{
 			Prompt:          prompt,
