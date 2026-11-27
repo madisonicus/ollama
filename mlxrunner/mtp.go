@@ -2,6 +2,7 @@ package mlxrunner
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/ollama/ollama/mlx"
@@ -296,7 +297,7 @@ func (d *mtpDraftSession) propose(current *mlx.Array, maxTokens int) *draftCandi
 		lastToken := current.ExpandDims(-1)
 		lastHidden := d.frontierHidden
 		draftDists := make([]sampler.Distribution, 0, maxTokens)
-		var prefix *mlx.Array
+		var prefix, alts *mlx.Array
 
 		for i := range maxTokens {
 			var hidden, auxHidden *mlx.Array
@@ -329,6 +330,15 @@ func (d *mtpDraftSession) propose(current *mlx.Array, maxTokens int) *draftCandi
 			// penalties shape proposals the same way they shape validation.
 			dist := r.Sampler.Distribution(spec.slotID, stepLogits, prefix)
 			nextToken := r.Sampler.SampleDistribution(spec.slotID, dist)
+			if altStatsOn {
+				ninf := mlx.AddScalar(mlx.Zeros(stepLogits.DType(), stepLogits.Dim(0), 1), float32(math.Inf(-1)))
+				alt := stepLogits.PutAlongAxis(nextToken.Reshape(stepLogits.Dim(0), 1).AsType(mlx.DTypeInt32), ninf, -1).Argmax(-1, true).AsType(mlx.DTypeInt32)
+				if alts == nil {
+					alts = alt
+				} else {
+					alts = alts.Concatenate(1, alt)
+				}
+			}
 
 			lastToken = nextToken.ExpandDims(-1)
 			draftDists = append(draftDists, dist)
@@ -341,6 +351,7 @@ func (d *mtpDraftSession) propose(current *mlx.Array, maxTokens int) *draftCandi
 		candidates = &draftCandidates{
 			tokens: prefix,
 			dist:   sampler.ConcatenateDistributions(draftDists),
+			alt:    alts,
 		}
 		return candidates.Arrays()
 	})

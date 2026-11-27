@@ -83,7 +83,10 @@ func (ql *QuantizedLinear) Forward(x *mlx.Array) *mlx.Array {
 }
 
 // padSmallRows is OLLAMA_MLX_PAD_ROWS=1: pad 2-3 row affine 4-bit matmuls to 4.
-var padSmallRows = os.Getenv("OLLAMA_MLX_PAD_ROWS") == "1"
+// OLLAMA_MLX_PAD_ROWS=3 pads only 3 rows: in a chained forward 2 rows cost
+// less than 4 (bench/qmv_chain.py, MLX 0.32.5).
+var padSmallRows = os.Getenv("OLLAMA_MLX_PAD_ROWS") == "1" || padOnlyThree
+var padOnlyThree = os.Getenv("OLLAMA_MLX_PAD_ROWS") == "3"
 
 func (ql *QuantizedLinear) matmul(x, globalScale *mlx.Array) *mlx.Array {
 	var shape []int
@@ -100,7 +103,7 @@ func (ql *QuantizedLinear) matmul(x, globalScale *mlx.Array) *mlx.Array {
 	rows := 0
 	var lead []int
 	if padSmallRows && ql.Mode == "affine" && ql.Bits == 4 {
-		if n := x.Size() / x.Dim(-1); n == 2 || n == 3 {
+		if n := x.Size() / x.Dim(-1); n == 3 || (n == 2 && !padOnlyThree) {
 			rows, lead = n, x.Dims()
 			x = mlx.PadConstant(x.Reshape(n, lead[len(lead)-1]), []int{0}, []int{0}, []int{4 - n})
 		}
