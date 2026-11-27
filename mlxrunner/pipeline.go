@@ -126,6 +126,7 @@ func (r *Runner) newPrefill(session *cacheSession, spec *speculationSession, med
 	if end := len(session.inputs) - preThinking; end > 0 {
 		snapshotOffsets = append(snapshotOffsets, end)
 	}
+	snapshotOffsets = append(snapshotOffsets, r.turnStartOffsets(session.inputs)...)
 	session.schedulePrefillSnapshots(snapshotOffsets)
 	// Free restored items' buffers now: on a full cache hit the loop never runs.
 	media.free(p.position)
