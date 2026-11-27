@@ -2,7 +2,9 @@ package mlxrunner
 
 import (
 	"fmt"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -16,6 +18,14 @@ const depthProbeInterval = 4
 // double the interval up to this cap, trading slower re-engagement — worst case
 // plain decode speed, never below — for fewer probes.
 const depthProbeIntervalMax = 512
+
+// probeIntervalMax is depthProbeIntervalMax, or OLLAMA_MLX_PROBE_MAX when set.
+var probeIntervalMax = func() int {
+	if n, err := strconv.Atoi(os.Getenv("OLLAMA_MLX_PROBE_MAX")); err == nil && n >= depthProbeInterval {
+		return n
+	}
+	return depthProbeIntervalMax
+}()
 
 // depthController drafts argmax_N EV(N) where EV(N) = committed(N) / cost(N), over
 // depths from plain decode up to one past the measured acceptance frontier,
@@ -109,7 +119,7 @@ func (c *depthController) nextFor(limit int, expected func(int) float64) (depth 
 		c.probeSince = 0
 		c.lastSelected = sel
 	} else if c.probed {
-		maxInterval := depthProbeIntervalMax
+		maxInterval := probeIntervalMax
 		if c.block {
 			// A transition from reasoning to predictable code can make a
 			// whole block profitable before the first position has been relearnt.

@@ -612,6 +612,10 @@ func (m *Model) Unembed(x *mlx.Array) *mlx.Array {
 	if m.LMHead != nil {
 		return m.LMHead.Forward(x)
 	}
+	// A target can offer a cheaper head for drafts (OLLAMA_MLX_DRAFT_VOCAB).
+	if d, ok := any(m.target).(interface{ DraftLogits(*mlx.Array) *mlx.Array }); ok {
+		return d.DraftLogits(x)
+	}
 	return m.target.RawLogits(x)
 }
 

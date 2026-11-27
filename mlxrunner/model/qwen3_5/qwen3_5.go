@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ollama/ollama/mlx"
 	"github.com/ollama/ollama/mlxrunner/batch"
@@ -1292,15 +1293,20 @@ func (m *SparseMoE) Forward(x *mlx.Array, cfg *Config) *mlx.Array {
 
 func (l *Layer) Forward(x *mlx.Array, b *batch.Batch, c cache.Layer, positions *mlx.Array, B, L int32, cfg *Config, mropeCos, mropeSin *mlx.Array) *mlx.Array {
 	var r *mlx.Array
+	t0 := time.Now()
 	normed := l.InputNorm.Forward(x, cfg.RMSNormEps)
 	if l.IsLinear {
 		r = l.Linear.Forward(normed, b, c, B, L, cfg)
+		t0 = profMark("gdn", L, t0, r)
 	} else {
 		r = l.FullAttn.Forward(normed, b, c, positions, B, L, cfg, mropeCos, mropeSin)
+		t0 = profMark("attn", L, t0, r)
 	}
 	h := mlx.Add(x, r)
 	r = l.MLP.Forward(l.PostAttentionNorm.Forward(h, cfg.RMSNormEps), cfg)
-	return mlx.Add(h, r)
+	out := mlx.Add(h, r)
+	profMark("mlp", L, t0, out)
+	return out
 }
 
 func (m *Model) Forward(b *batch.Batch, caches []cache.Layer) (hidden, auxHidden *mlx.Array) {
@@ -1320,6 +1326,11 @@ func (m *Model) Forward(b *batch.Batch, caches []cache.Layer) (hidden, auxHidden
 		mropeCos, mropeSin = mropeCosSin(m.Config, mp, L)
 	}
 
+	tf := time.Now()
+	if profileOn {
+		mlx.Eval(h)
+		tf = profMark("embed", L, tf, h)
+	}
 	var features []*mlx.Array
 	for i, layer := range m.Layers {
 		var c cache.Layer
@@ -1332,6 +1343,10 @@ func (m *Model) Forward(b *batch.Batch, caches []cache.Layer) (hidden, auxHidden
 		}
 	}
 	out := m.Norm.Forward(h, m.RMSNormEps)
+	if profileOn {
+		profMark("forward", L, tf, out)
+		profForwardDone()
+	}
 	if len(features) > 0 {
 		return out, mlx.Concatenate(features, -1)
 	}
@@ -1339,6 +1354,13 @@ func (m *Model) Forward(b *batch.Batch, caches []cache.Layer) (hidden, auxHidden
 }
 
 func (m *Model) Unembed(x *mlx.Array) *mlx.Array {
+	if profileOn {
+		t := time.Now()
+		mlx.Eval(x)
+		out := m.LMHead.Forward(x)
+		profMark("unembed", int32(x.Dims()[len(x.Dims())-2]), t, out)
+		return out
+	}
 	return m.LMHead.Forward(x)
 }
 
@@ -1357,7 +1379,7 @@ func (m *mtpDraft) NewCaches() []cache.Cache {
 // LoadWeights does nothing: an inline head's weights load with the target's.
 func (m *mtpDraft) LoadWeights(map[string]*mlx.Array) error { return nil }
 
-func (m *mtpDraft) Unembed(x *mlx.Array) *mlx.Array { return (*Model)(m).Unembed(x) }
+func (m *mtpDraft) Unembed(x *mlx.Array) *mlx.Array { return (*Model)(m).draftUnembed(x) }
 
 // SelfDraft returns the model's drafting view, or nil when no MTP head was
 // loaded. The methods exist either way, so this is what decides availability.
