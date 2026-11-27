@@ -361,13 +361,19 @@ func (st *speculativeDecoder) close() {
 type draftCandidates struct {
 	tokens *mlx.Array
 	dist   sampler.Distribution
+	// alt is the draft's second choice per position (OLLAMA_MLX_ALT_STATS=1).
+	alt *mlx.Array
 }
 
 func (c *draftCandidates) Arrays() []*mlx.Array {
 	if c == nil {
 		return nil
 	}
-	return append([]*mlx.Array{c.tokens}, c.dist.Arrays()...)
+	out := append([]*mlx.Array{c.tokens}, c.dist.Arrays()...)
+	if c.alt != nil {
+		out = append(out, c.alt)
+	}
+	return out
 }
 
 // scheduleSpeculation schedules per-token snapshots at offsets
@@ -600,6 +606,9 @@ func (r *Runner) acceptDrafts(rounds []draftRound) []draftOutcome {
 		if !done {
 			if out.accepted < draftCount {
 				nextID = v.residualTokens.Ints()[out.accepted]
+				if round.candidates.alt != nil {
+					altStats.observe(out.accepted, nextID == int32(round.candidates.alt.Ints()[out.accepted]))
+				}
 			} else {
 				nextID = v.bonusToken.Int()
 			}
