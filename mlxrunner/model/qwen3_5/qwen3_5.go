@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"os"
 	"slices"
 	"strings"
 
@@ -1108,11 +1109,38 @@ func (a *FullAttention) Forward(x *mlx.Array, b *batch.Batch, c cache.Layer, pos
 	}
 	out := nn.ScaledDotProductAttention(b, q, cfg.Scale, kv, nn.WithMask(mask))
 	out = mlx.Reshape(mlx.Transpose(out, 0, 2, 1, 3), B, L, cfg.NumAttentionHeads*cfg.HeadDim)
-	gateSigmoid := mlx.Sigmoid(gate)
-	out = mlx.Mul(out, gateSigmoid)
+	if fuseSmallOps {
+		out = attentionOutputGate(out, gate)
+	} else {
+		gateSigmoid := mlx.Sigmoid(gate)
+		out = mlx.Mul(out, gateSigmoid)
+	}
 	out = a.OProj.Forward(out)
 	return out
 }
+
+// fuseSmallOps is OLLAMA_MLX_FUSE=1: compile the elementwise tails of the
+// attention and gated-delta blocks into one kernel each. A small kernel costs
+// 11-16 us on an M5 Ultra, and decode runs hundreds of them per token
+// (measured 2026-11-27).
+var fuseSmallOps = os.Getenv("OLLAMA_MLX_FUSE") == "1"
+
+var gatedDeltaOutputGate = mlx.Compile2(
+	"Qwen35GatedDeltaOutputGate",
+	func(out, z *mlx.Array) *mlx.Array {
+		dtype := out.DType()
+		return mlx.Mul(out.AsType(mlx.DTypeFloat32), mlx.SiLU(z.AsType(mlx.DTypeFloat32))).AsType(dtype)
+	},
+	mlx.Shapeless(),
+)
+
+var attentionOutputGate = mlx.Compile2(
+	"Qwen35AttentionOutputGate",
+	func(out, gate *mlx.Array) *mlx.Array {
+		return mlx.Mul(out, mlx.Sigmoid(gate))
+	},
+	mlx.Shapeless(),
+)
 
 func (g *GatedDeltaNet) Forward(x *mlx.Array, b *batch.Batch, c cache.Layer, B, L int32, cfg *Config) *mlx.Array {
 	keyDim := cfg.LinearNumKeyHeads * cfg.LinearKeyHeadDim
@@ -1151,7 +1179,11 @@ func (g *GatedDeltaNet) Forward(x *mlx.Array, b *batch.Batch, c cache.Layer, B, 
 	out, deltaStates := nn.GatedDelta(b, convOut, mixedBA, g.DtBias, g.AExp, opts...)
 	outDType := out.DType()
 	out = mlx.RMSNormFn(out, g.NormWeight, cfg.RMSNormEps)
-	out = mlx.Mul(out.AsType(mlx.DTypeFloat32), mlx.SiLU(z.AsType(mlx.DTypeFloat32))).AsType(outDType)
+	if fuseSmallOps {
+		out = gatedDeltaOutputGate(out, z)
+	} else {
+		out = mlx.Mul(out.AsType(mlx.DTypeFloat32), mlx.SiLU(z.AsType(mlx.DTypeFloat32))).AsType(outDType)
+	}
 	out = mlx.Reshape(out, B, L, valueDim)
 	out = g.OutProj.Forward(out)
 	if rc != nil {
