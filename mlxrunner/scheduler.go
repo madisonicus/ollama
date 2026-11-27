@@ -756,6 +756,7 @@ func (s *batchScheduler) step() bool {
 			}
 		}
 	}
+	top := s.topTier()
 	// At most one generation prompt chunk or scoring/embedding forward per decode round.
 	// Rotate across both kinds so neither can starve the other.
 	for n := range len(s.slots) {
@@ -779,6 +780,9 @@ func (s *batchScheduler) step() bool {
 			break
 		}
 		if slot == nil || slot.request == nil || slot.request.finished || slot.request.prefill == nil {
+			continue
+		}
+		if slot.tier() < top {
 			continue
 		}
 		req := slot.request
@@ -842,6 +846,9 @@ func (s *batchScheduler) step() bool {
 			continue
 		}
 		active++
+		if slot.tier() < top {
+			continue
+		}
 		if slot.request.prefill == nil && slot.request.restore == nil && len(slot.request.responses) == 0 {
 			ready = append(ready, slot)
 			if _, ok := slot.request.decoder.(*groundingDecoder); ok {

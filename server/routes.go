@@ -279,6 +279,9 @@ func (s *Server) scheduleRunnerForModel(ctx context.Context, m *Model, caps []mo
 	embeddingBatchDefault := shouldApplyEmbeddingBatchDefault(m, requestOpts)
 	numBatchAuto := usesAutomaticNumBatch(m, requestOpts) && !embeddingBatchDefault
 	opts, err := s.modelOptionsWithEmbeddingBatchDefault(m, requestOpts, embeddingBatchDefault)
+	if err == nil {
+		honorPriority(&opts) // every path: a tier only with the key
+	}
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -3403,6 +3406,10 @@ func (s *Server) ChatHandler(c *gin.Context) {
 		var parserErr error
 
 		thinkingClose, formatFrames := prepareStructuredOutput(builtinParser, thinkTagParser, req.Format, prompt)
+		if tier := opts.Priority; tier > 0 {
+			s.ownerBegin(tier)
+			defer s.ownerEnd(tier)
+		}
 		rm := newRequestMetrics(c.Request.UserAgent(), req.Model, opts != nil && opts.NoCachePersist, checkpointStart, len(req.Tools) > 0)
 		defer rm.log()
 		err := r.Completion(ctx, llm.CompletionRequest{

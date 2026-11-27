@@ -624,6 +624,22 @@ func (c *Client) EmbeddingDimensions() []int {
 }
 
 // Ping implements llm.LlamaServer.
+// SetOwnerLease tells the runner that a priority request runs on this server
+// for the next seconds (0 ends it). See OLLAMA_PRIORITY.
+func (c *Client) SetOwnerLease(ctx context.Context, seconds float64, tier int) error {
+	reqURL := fmt.Sprintf("http://127.0.0.1:%d/v1/owner", c.port)
+	req, err := http.NewRequestWithContext(ctx, "POST", reqURL, strings.NewReader(fmt.Sprintf(`{"seconds":%g,"tier":%d}`, seconds, tier)))
+	if err != nil {
+		return err
+	}
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	return nil
+}
+
 func (c *Client) Ping(ctx context.Context) error {
 	reqURL := fmt.Sprintf("http://127.0.0.1:%d/v1/status", c.port)
 	req, err := http.NewRequestWithContext(ctx, "GET", reqURL, nil)
