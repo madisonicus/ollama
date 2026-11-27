@@ -696,9 +696,13 @@ type Options struct {
 	Runner
 
 	// Predict options used at runtime
-	NumKeep          int      `json:"num_keep,omitempty"`
-	Seed             int      `json:"seed,omitempty"`
-	NumPredict       int      `json:"num_predict,omitempty"`
+	NumKeep    int `json:"num_keep,omitempty"`
+	Seed       int `json:"seed,omitempty"`
+	NumPredict int `json:"num_predict,omitempty"`
+	// NoCachePersist keeps this request's conversation state out of the MLX
+	// disk cache (OLLAMA_KV_CACHE_*). For chats that must leave nothing on
+	// disk, such as a client's temporary chats. Memory caching is unchanged.
+	NoCachePersist   bool     `json:"no_cache_persist,omitempty"`
 	TopK             int      `json:"top_k,omitempty"`
 	TopP             float32  `json:"top_p,omitempty"`
 	MinP             float32  `json:"min_p,omitempty"`

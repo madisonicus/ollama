@@ -112,6 +112,17 @@ func (p *runnerCheckpoints) open(c *prefixCache) *checkpointCache {
 	return d
 }
 
+// forget drops the slot's queued checkpoint after a no_cache_persist request:
+// the slot's state now holds that request's tokens, and a later write of the
+// queued nodes must not carry them to disk.
+func (p *runnerCheckpoints) forget(s *cacheSession) {
+	if p == nil || s == nil {
+		return
+	}
+	delete(p.pending, s.cache)
+	slog.Info("conversation kept off the disk cache (no_cache_persist)")
+}
+
 func (p *runnerCheckpoints) completed(s *cacheSession) {
 	if p == nil || s == nil || len(s.cache.activePath) < 2 {
 		return

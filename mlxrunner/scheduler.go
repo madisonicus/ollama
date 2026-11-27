@@ -680,7 +680,11 @@ func (s *batchScheduler) finish(slot *batchSlot, err error) {
 		}
 		req.session.close()
 		if err == nil {
-			s.r.checkpoints.completed(req.session)
+			if req.request.Options.NoCachePersist {
+				s.r.checkpoints.forget(req.session)
+			} else {
+				s.r.checkpoints.completed(req.session)
+			}
 		}
 	}
 	if slog.Default().Enabled(req.request.Ctx, logutil.LevelTrace) {
