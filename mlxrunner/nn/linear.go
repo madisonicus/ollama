@@ -1,6 +1,10 @@
 package nn
 
-import "github.com/ollama/ollama/mlx"
+import (
+	"os"
+
+	"github.com/ollama/ollama/mlx"
+)
 
 // LinearLayer is an interface for linear layers (both regular and quantized).
 type LinearLayer interface {
@@ -78,6 +82,9 @@ func (ql *QuantizedLinear) Forward(x *mlx.Array) *mlx.Array {
 	return out
 }
 
+// padSmallRows is OLLAMA_MLX_PAD_ROWS=1: pad 2-3 row affine 4-bit matmuls to 4.
+var padSmallRows = os.Getenv("OLLAMA_MLX_PAD_ROWS") == "1"
+
 func (ql *QuantizedLinear) matmul(x, globalScale *mlx.Array) *mlx.Array {
 	var shape []int
 	if x.NumDims() == 3 && x.Dim(0) > 1 {
@@ -87,8 +94,24 @@ func (ql *QuantizedLinear) matmul(x, globalScale *mlx.Array) *mlx.Array {
 		shape = x.Dims()
 		x = x.Reshape(-1, shape[2])
 	}
+	// MLX runs 2 or 3 rows of affine 4-bit through the vector kernels, at
+	// 1.3-1.8x the cost of one row, but 4 rows through qmv_nax at about 1.1x
+	// (M5 Ultra, measured 2026-11-27). Pad to 4 rows and drop the extra ones.
+	rows := 0
+	var lead []int
+	if padSmallRows && ql.Mode == "affine" && ql.Bits == 4 {
+		if n := x.Size() / x.Dim(-1); n == 2 || n == 3 {
+			rows, lead = n, x.Dims()
+			x = mlx.PadConstant(x.Reshape(n, lead[len(lead)-1]), []int{0}, []int{0}, []int{4 - n})
+		}
+	}
 	out := mlx.QuantizedMatmul(x, ql.Weight, ql.Scales, ql.QBiases, true,
 		ql.GroupSize, ql.Bits, ql.Mode, globalScale)
+	if rows > 0 {
+		out = out.Slice(mlx.Slice(0, rows), mlx.Slice())
+		lead[len(lead)-1] = out.Dim(-1)
+		out = out.Reshape(lead...)
+	}
 	if shape != nil {
 		shape[2] = out.Dim(-1)
 		out = out.Reshape(shape...)
