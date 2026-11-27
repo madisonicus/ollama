@@ -1,6 +1,9 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"log/slog"
 	"os"
 	"strings"
@@ -19,6 +22,7 @@ type requestMetrics struct {
 	private       bool
 	tools         bool
 	tier          int
+	prefix        string
 	start         time.Time
 	firstToken    time.Time
 	firstAnswer   time.Time
@@ -87,5 +91,20 @@ func (m *requestMetrics) log() {
 		"prompt_ms", f.PromptEvalDuration.Milliseconds(), "eval_tokens", f.EvalCount, "eval_ms", f.EvalDuration.Milliseconds(),
 		"think_chunks", m.thinkChunks, "answer_chunks", m.answerChunks, "tool_calls", m.toolCalls,
 		"first_token_ms", ms(m.firstToken, m.start), "first_answer_ms", ms(m.firstAnswer, m.start),
-		"total_ms", time.Since(m.start).Milliseconds(), "done_reason", f.DoneReason.String())
+		"total_ms", time.Since(m.start).Milliseconds(), "prefix", m.prefix, "done_reason", f.DoneReason.String())
+}
+
+// prefixHashes fingerprints the rendered prompt at fixed lengths (6 hex chars
+// each, never text), so two requests show where their prompts first differ:
+// a cache miss at the start of a new chat comes from an early difference.
+func prefixHashes(prompt string) string {
+	out := ""
+	for _, n := range []int{64, 256, 1024, 4096, 16384} {
+		if len(prompt) < n {
+			break
+		}
+		h := sha256.Sum256([]byte(prompt[:n]))
+		out += fmt.Sprintf("%d:%s ", n, hex.EncodeToString(h[:3]))
+	}
+	return out
 }

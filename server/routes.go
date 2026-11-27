@@ -3356,6 +3356,9 @@ func (s *Server) ChatHandler(c *gin.Context) {
 		if opts != nil {
 			rm.tier = opts.Priority
 		}
+		if requestMetricsOn {
+			rm.prefix = prefixHashes(prompt)
+		}
 		defer rm.log()
 		err := r.Completion(ctx, llm.CompletionRequest{
 			Prompt:          prompt,
