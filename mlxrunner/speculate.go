@@ -3,6 +3,8 @@ package mlxrunner
 import (
 	"errors"
 	"fmt"
+	"log/slog"
+	"os"
 	"time"
 
 	"github.com/ollama/ollama/mlx"
@@ -78,6 +80,12 @@ type drafter interface {
 // or nil when the checkpoint ships no draft head.
 func newSpeculation(r *Runner, slotID int, draft model.DraftModel, targets, draftKV []cache.Cache) *speculation {
 	if draft == nil {
+		return nil
+	}
+	// OLLAMA_MLX_SPECULATIVE=0 decodes plainly even when the checkpoint ships a
+	// draft head, so the draft's gain can be measured against plain decode.
+	if os.Getenv("OLLAMA_MLX_SPECULATIVE") == "0" {
+		slog.Info("speculative decoding disabled by OLLAMA_MLX_SPECULATIVE=0")
 		return nil
 	}
 	s := &speculation{r: r, slotID: slotID, draft: draft, targets: targets, draftKV: draftKV, depth: newDepthController()}
