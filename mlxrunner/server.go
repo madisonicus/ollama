@@ -273,6 +273,7 @@ func run(runnerCtx context.Context, modelName string, port int) error {
 	})
 
 	mux.HandleFunc("POST /v1/embeddings", runner.handleEmbed)
+	mux.HandleFunc("POST /v1/owner", ownerHandler)
 	mux.HandleFunc("POST /v1/audio/speech", runner.speechHandler)
 
 	for source, target := range map[string]string{

@@ -702,7 +702,13 @@ type Options struct {
 	// NoCachePersist keeps this request's conversation state out of the MLX
 	// disk cache (OLLAMA_KV_CACHE_*). For chats that must leave nothing on
 	// disk, such as a client's temporary chats. Memory caching is unchanged.
-	NoCachePersist   bool     `json:"no_cache_persist,omitempty"`
+	NoCachePersist bool `json:"no_cache_persist,omitempty"`
+	// Priority > 0 marks an interactive request (OLLAMA_PRIORITY=1), 1 = chat,
+	// 2 = voice: while one runs, MLX runners pause requests of a lower tier.
+	// Honored only with PriorityKey equal to the server's key file, so no
+	// caller can raise its own tier; the server clears both before the runner.
+	Priority         int      `json:"priority,omitempty"`
+	PriorityKey      string   `json:"priority_key,omitempty"`
 	TopK             int      `json:"top_k,omitempty"`
 	TopP             float32  `json:"top_p,omitempty"`
 	MinP             float32  `json:"min_p,omitempty"`
