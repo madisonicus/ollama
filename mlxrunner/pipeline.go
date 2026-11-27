@@ -209,6 +209,7 @@ func (r *Runner) newPrefill(session *cacheSession, spec *speculationSession, med
 	// prompt so that long prompts can be partially restored and
 	// thinking/generation can be retried without full reprocessing.
 	session.scheduleGenerationSnapshots()
+	session.schedulePrefillSnapshots(r.turnStartOffsets(session.inputs))
 	// Free restored items' buffers now: on a full cache hit the loop never runs.
 	media.free(p.position)
 	return p
