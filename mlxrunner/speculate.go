@@ -602,6 +602,9 @@ func (r *Runner) acceptDrafts(rounds []draftRound) []draftOutcome {
 			continue
 		}
 		out.observed = draftCount
+		if altStatsOn {
+			altStats.round(draftCount, out.accepted)
+		}
 		commitIDs := make([]int32, 0, out.accepted+1)
 		keep := out.accepted
 		done := false
