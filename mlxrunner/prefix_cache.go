@@ -32,7 +32,9 @@ import (
 	"cmp"
 	"fmt"
 	"log/slog"
+	"os"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/ollama/ollama/logutil"
@@ -42,7 +44,16 @@ import (
 
 const prefillSnapshotInterval = 8192
 
-const maxPagedOutBytes int64 = 8 << 30 // 8 GiB eviction threshold for paged-out snapshot memory
+// maxPagedOutBytes is the eviction threshold for paged-out snapshot memory,
+// shared by all parallel slots. OLLAMA_MLX_SNAPSHOT_GB overrides the 8 GiB
+// default: with 4 slots each slot keeps 2 GiB, less than the KV of a long
+// chat, so a 139k-token chat re-read 8k tokens per turn (M5 Ultra, 2026-11-27).
+var maxPagedOutBytes = func() int64 {
+	if gb, err := strconv.Atoi(os.Getenv("OLLAMA_MLX_SNAPSHOT_GB")); err == nil && gb > 0 {
+		return int64(gb) << 30
+	}
+	return 8 << 30
+}()
 
 type prefixCache struct {
 	root          *trieNode   // root of the prefix trie

@@ -4,6 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"math"
+	"os"
+	"strconv"
 	"time"
 
 	"github.com/ollama/ollama/discover"
@@ -202,5 +204,20 @@ func physicalHistoryLimit(memory discover.MemoryHeadroom, before, active, reusab
 			target = min(target, max(1, active+immediate))
 		}
 	}
+	if maxActiveBytes > 0 {
+		target = min(target, maxActiveBytes)
+	}
 	return target
 }
+
+// maxActiveBytes is OLLAMA_MLX_MAX_ACTIVE_GB: a hard cap on this runner's MLX
+// memory, weights and saved prompt history together. Without it the history
+// grows into all memory the host reports as available, even when other runners
+// need it: a game-like load took Qwen3.6 35B-A3B from 23 to 79 GB in 10 minutes,
+// and 12.8 GB went to swap (M5 Ultra, 96 GB, 2026-11-27).
+var maxActiveBytes = func() int64 {
+	if gb, err := strconv.Atoi(os.Getenv("OLLAMA_MLX_MAX_ACTIVE_GB")); err == nil && gb > 0 {
+		return int64(gb) << 30
+	}
+	return 0
+}()

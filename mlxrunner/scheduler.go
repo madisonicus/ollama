@@ -3,7 +3,9 @@ package mlxrunner
 import (
 	"context"
 	"log/slog"
+	"os"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/ollama/ollama/discover"
@@ -612,6 +614,11 @@ func (s *batchScheduler) emit(slot *batchSlot, results []sample.Result, err erro
 // for a shared target forward when multiple requests are active.
 // Proposals, sampling and rollback still belong to each request. Plain rows keep
 // their pipelined forward; no request waits for a peer to choose the same depth.
+var maxDraftActive = func() int {
+	n, _ := strconv.Atoi(os.Getenv("OLLAMA_MLX_DRAFT_MAX_ACTIVE"))
+	return n
+}()
+
 func (s *batchScheduler) decode(ready []*batchSlot, active int) error {
 	// A prefilling or backpressured peer still affects decode costs. Only a
 	// request running alone may use and train its isolated depth controller.
@@ -624,6 +631,12 @@ func (s *batchScheduler) decode(ready []*batchSlot, active int) error {
 		return nil
 	}
 	if s.r.spec == nil {
+		return s.decodePlain(ready)
+	}
+	// OLLAMA_MLX_DRAFT_MAX_ACTIVE=k decodes plainly when more than k requests
+	// are active. With 4 parallel requests on an M5 Ultra, drafting cost
+	// more than it saved: 171 tok/s total against 195 plain (2026-11-27).
+	if maxDraftActive > 0 && active > maxDraftActive {
 		return s.decodePlain(ready)
 	}
 	type group struct {

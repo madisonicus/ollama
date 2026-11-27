@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/ollama/ollama/llm"
@@ -20,8 +22,17 @@ import (
 	"github.com/ollama/ollama/mlxrunner/tokenizer"
 )
 
-func prefillChunkSize() int {
+// prefillChunk is OLLAMA_MLX_PREFILL_CHUNK (tokens, a power of two up to 8192),
+// default 2048. Larger chunks give the matrix units bigger tiles.
+var prefillChunk = func() int {
+	if n, err := strconv.Atoi(os.Getenv("OLLAMA_MLX_PREFILL_CHUNK")); err == nil && n >= 256 && n <= 8192 && n&(n-1) == 0 {
+		return n
+	}
 	return 2 << 10
+}()
+
+func prefillChunkSize() int {
+	return prefillChunk
 }
 
 // prefillPlan holds the absolute batch ends for models that are sensitive to
