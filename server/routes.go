@@ -3345,6 +3345,8 @@ func (s *Server) ChatHandler(c *gin.Context) {
 
 		var parserErr error
 
+		rm := newRequestMetrics(c.Request.UserAgent(), req.Model, opts != nil && opts.NoCachePersist, checkpointStart, len(req.Tools) > 0)
+		defer rm.log()
 		err := r.Completion(ctx, llm.CompletionRequest{
 			Prompt:          prompt,
 			Media:           media,
@@ -3359,6 +3361,9 @@ func (s *Server) ChatHandler(c *gin.Context) {
 			LeadingBOS:      leadingBOSForModel(m),
 			ThinkingClose:   thinkingCloseForCompletion(builtinParser, thinkTagParser),
 		}, func(r llm.CompletionResponse) {
+			if requestMetricsOn {
+				rm.observe(r, builtinParser != nil)
+			}
 			res := api.ChatResponse{
 				Model:     req.Model,
 				CreatedAt: time.Now().UTC(),
@@ -3392,6 +3397,9 @@ func (s *Server) ChatHandler(c *gin.Context) {
 
 				res.Message.Content = content
 				res.Message.Thinking = thinking
+				if requestMetricsOn {
+					rm.parsed(content, thinking, len(toolCalls))
+				}
 				for i := range toolCalls {
 					toolCalls[i].ID = toolCallId()
 				}
