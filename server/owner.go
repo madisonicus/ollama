@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,20 +16,46 @@ import (
 // OLLAMA_PRIORITY=1: while a chat request with an honored options.priority
 // (1 = chat, 2 = voice) runs, the server keeps a short lease on every loaded
 // MLX runner, and those runners pause requests of a lower tier
-// (mlxrunner/owner.go). A tier is honored only when options.priority_key
-// equals the key in OLLAMA_PRIORITY_KEY_FILE, so a tailnet caller cannot raise
-// its own tier.
+// (mlxrunner/owner.go). A tier is honored only up to the tier that
+// options.priority_key may claim in OLLAMA_PRIORITY_KEY_FILE, so a tailnet
+// caller cannot raise its own tier.
 var priorityOn = os.Getenv("OLLAMA_PRIORITY") == "1"
 
-var priorityKey = func() string {
-	if f := os.Getenv("OLLAMA_PRIORITY_KEY_FILE"); f != "" {
-		if b, err := os.ReadFile(f); err == nil {
-			return strings.TrimSpace(string(b))
-		}
-		slog.Warn("priority key file unreadable; priority off", "file", f)
+// priorityKeys maps each key to the highest tier it may claim. The file
+// (OLLAMA_PRIORITY_KEY_FILE, mode 0600) holds one "<tier> <key>" per line, so
+// the voice hub's key can claim 2 and Open WebUI's key only 1.
+var priorityKeys = func() map[string]int {
+	keys := map[string]int{}
+	f := os.Getenv("OLLAMA_PRIORITY_KEY_FILE")
+	if f == "" {
+		return keys
 	}
-	return ""
+	b, err := os.ReadFile(f)
+	if err != nil {
+		slog.Warn("priority key file unreadable; priority off", "file", f)
+		return keys
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+		if tier, err := strconv.Atoi(fields[0]); err == nil && tier > 0 && len(fields[1]) >= 16 {
+			keys[fields[1]] = min(tier, maxPriorityTier)
+		}
+	}
+	return keys
 }()
+
+func keyTier(key string) int {
+	best := 0
+	for k, tier := range priorityKeys {
+		if subtle.ConstantTimeCompare([]byte(key), []byte(k)) == 1 {
+			best = tier
+		}
+	}
+	return best
+}
 
 const (
 	ownerLeaseSeconds = 3
@@ -43,14 +70,13 @@ func honorPriority(opts *api.Options) int {
 	}
 	tier, key := opts.Priority, opts.PriorityKey
 	opts.Priority, opts.PriorityKey = 0, ""
-	if opts.PriorityKey == "" && key == "" && tier == 0 {
+	if !priorityOn || tier <= 0 || key == "" {
 		return 0
 	}
-	if !priorityOn || tier <= 0 || priorityKey == "" ||
-		subtle.ConstantTimeCompare([]byte(key), []byte(priorityKey)) != 1 {
+	tier = min(tier, keyTier(key))
+	if tier <= 0 {
 		return 0
 	}
-	tier = min(tier, maxPriorityTier)
 	opts.Priority = tier
 	return tier
 }
