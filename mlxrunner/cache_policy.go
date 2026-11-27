@@ -30,11 +30,8 @@ const (
 	// Balanced returns saved idle RAM after this interval, independently of
 	// model keep_alive. Lean releases it immediately; warm waits for pressure.
 	checkpointIdleAge = 5 * time.Minute
-	// Wait for a pause in the conversation before rewriting its full checkpoint.
 	// Continuing turns replace their pending save; other conversations keep
-	// theirs while their snapshots remain resident. Shutdown and urgent pressure bypass
-	// this delay; an abrupt exit can require reprocessing the unsaved tail.
-	checkpointWriteDelay = 30 * time.Second
+	// theirs while their snapshots remain resident. See checkpointWriteDelay.
 	// Avoid excessive timestamp writes when the same checkpoint is reused.
 	checkpointTouchInterval = time.Minute
 	// Retry a nonblocking cross-process file lock while honoring cancellation.
@@ -83,3 +80,16 @@ func loadCachePolicy() (cachePolicy, bool, error) {
 	}
 	return p, true, nil
 }
+
+// checkpointWriteDelay coalesces rapid next turns before copying tensors.
+// Shutdown, unload and urgent memory pressure bypass it, so pending saves
+// still finish. OLLAMA_KV_CACHE_WRITE_DELAY (a Go duration such as 10m)
+// makes the disk cache write-back: a conversation is written once it has
+// been idle that long, or when its memory is needed, not after every turn
+// (each turn of a 15k-token chat wrote 2.2 GB on an M5 Ultra).
+var checkpointWriteDelay = func() time.Duration {
+	if d, err := time.ParseDuration(os.Getenv("OLLAMA_KV_CACHE_WRITE_DELAY")); err == nil && d >= 0 {
+		return d
+	}
+	return 30 * time.Second // upstream default since v0.40.21
+}()
