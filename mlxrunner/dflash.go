@@ -16,6 +16,13 @@ const dflashPendingFlushTokens = 256
 // DFlash2's learned selector uses seven proposals per round.
 const dflash2Depth = 7
 
+// dflashBatchSelector advances independent selector states together. Each choose
+// call receives one candidate row per request. Results follow BlockSelector.Select:
+// candidate IDs may be nil only for probabilities in full vocabulary order.
+type dflashBatchSelector interface {
+	SelectBatch(hidden, logits, anchor *mlx.Array, choose func(ids, scores *mlx.Array) (*mlx.Array, *mlx.Array)) (tokens, ids, probs *mlx.Array)
+}
+
 type dflashBatchModel interface {
 	ForwardBatch([]*batch.Batch, [][]cache.Cache) *mlx.Array
 }
@@ -210,6 +217,32 @@ func proposeDFlashBatch(sessions []*dflashDraftSession, current []*mlx.Array, n 
 		}
 		hidden := draft.ForwardBatch(rows, caches).Slice(mlx.Slice(), mlx.Slice(1, n+1), mlx.Slice())
 		logits := spec.draft.Unembed(hidden)
+		if selector, ok := draft.(dflashBatchSelector); ok {
+			anchor := mlx.Concatenate(current, 0)
+			tokens, ids, probabilities := selector.SelectBatch(hidden, logits, anchor, func(ids, scores *mlx.Array) (*mlx.Array, *mlx.Array) {
+				tokens, distributions := make([]*mlx.Array, len(sessions)), make([]*mlx.Array, len(sessions))
+				for i, session := range sessions {
+					row := mlx.Slice(i, i+1)
+					token, dist := spec.r.Sampler.SampleCandidates(session.drafter.spec.slotID,
+						ids.Slice(row, mlx.Slice()), scores.Slice(row, mlx.Slice()))
+					tokens[i], distributions[i] = token, dist.Probs
+				}
+				return mlx.Concatenate(tokens, 0), mlx.Concatenate(distributions, 0)
+			})
+			var arrays []*mlx.Array
+			for i := range sessions {
+				row := mlx.Slice(i, i+1)
+				candidates[i] = &draftCandidates{
+					tokens: tokens.Slice(row, mlx.Slice()),
+					dist:   sample.Distribution{Probs: probabilities.Slice(row, mlx.Slice(), mlx.Slice()).Squeeze(0)},
+				}
+				if ids != nil {
+					candidates[i].dist.IDs = ids.Slice(row, mlx.Slice(), mlx.Slice()).Squeeze(0)
+				}
+				arrays = append(arrays, candidates[i].Arrays()...)
+			}
+			return arrays
+		}
 		var arrays []*mlx.Array
 		for i, session := range sessions {
 			h := hidden.Slice(mlx.Slice(i, i+1), mlx.Slice(), mlx.Slice())
