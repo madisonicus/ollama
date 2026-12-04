@@ -119,7 +119,10 @@ func (p *runnerCheckpoints) forget(s *cacheSession) {
 	if p == nil || s == nil {
 		return
 	}
-	delete(p.pending, s.cache)
+	c := s.cache
+	p.pending = slices.DeleteFunc(p.pending, func(q *pendingCheckpoint) bool {
+		return q.cache == c && (!q.refreshTip() || slices.Contains(c.activePath, q.tip))
+	})
 	slog.Info("conversation kept off the disk cache (no_cache_persist)")
 }
 
