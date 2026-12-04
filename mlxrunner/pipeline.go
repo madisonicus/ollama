@@ -81,8 +81,10 @@ func prefillSnapshotOffsets(length int) []int {
 
 // A longer prompt can reuse states at unchanged prefill widths. Keep the
 // last full batch in addition to the usual periodic and terminal captures.
-func (s *cacheSession) scheduleGenerationSnapshots() {
-	offsets := prefillSnapshotOffsets(len(s.inputs))
+// extra: more offsets (lab patch: the starts of the last chat turns). One schedule per prefill:
+// a second schedulePrefillSnapshots call panics in the recurrent cache.
+func (s *cacheSession) scheduleGenerationSnapshots(extra ...int) {
+	offsets := append(prefillSnapshotOffsets(len(s.inputs)), extra...)
 	for i := len(s.prefill) - 1; i >= 0; i-- {
 		start := 0
 		if i > 0 {
@@ -208,8 +210,7 @@ func (r *Runner) newPrefill(session *cacheSession, spec *speculationSession, med
 	// Request periodic snapshots during prefill and near the end of the
 	// prompt so that long prompts can be partially restored and
 	// thinking/generation can be retried without full reprocessing.
-	session.scheduleGenerationSnapshots()
-	session.schedulePrefillSnapshots(r.turnStartOffsets(session.inputs))
+	session.scheduleGenerationSnapshots(r.turnStartOffsets(session.inputs)...)
 	// Free restored items' buffers now: on a full cache hit the loop never runs.
 	media.free(p.position)
 	return p
